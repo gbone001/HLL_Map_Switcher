@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import discord
 from discord.ext import commands
@@ -745,6 +746,12 @@ def _build_server_fields(
             lines.extend(booking)
             if booking[0].startswith("🔒"):
                 icon = "🔒"
+
+        # Add PWD display for each server
+        rcon_password = _get_server_env_value("RCON_PASSWORD", index)
+        if rcon_password:
+            lines.append(f"-# PWD: **{rcon_password}**")
+
         fields.append((f"{icon} {server_name}", "\n".join(lines)[:1024]))
 
     return fields, degraded
@@ -788,6 +795,42 @@ def _get_server_env_value(
         if server_key in os.environ:
             return os.environ[server_key]
     return os.getenv(name)
+
+
+async def update_env_password(server_index: int, password: str) -> None:
+    """Update the RCON_PASSWORD for a specific server in the .env file atomically."""
+    server_number = _server_number(server_index)
+    if server_number is None:
+        raise ValueError("Invalid server index")
+    key = f"SERVER{server_number}_RCON_PASSWORD"
+
+    env_path = Path(".env")
+    if not env_path.exists():
+        raise FileNotFoundError(".env file not found")
+
+    # Read current content
+    content = env_path.read_text(encoding="utf-8")
+    lines = content.splitlines(keepends=True)
+
+    # Update or add the key
+    found = False
+    for i, line in enumerate(lines):
+        if line.startswith(f"{key}="):
+            lines[i] = f"{key}={password}\n"
+            found = True
+            break
+
+    if not found:
+        # Add after the last SERVER{N}_ line or at end
+        lines.append(f"{key}={password}\n")
+
+    # Write atomically
+    temp_path = env_path.with_suffix(".tmp")
+    temp_path.write_text("".join(lines), encoding="utf-8")
+    temp_path.replace(env_path)
+
+    # Update os.environ for immediate use
+    os.environ[key] = password
 
 
 def _get_timer_minutes(
@@ -1388,6 +1431,62 @@ async def update_interaction_message(
 class PersistentView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)  # Persistent view
+
+
+class SetServerPasswordsModal(discord.ui.Modal, title="SET SERVER PASSWORDS"):
+    """Discord modal for updating RCON passwords for both servers."""
+    server1_password = discord.ui.TextInput(
+        label="US West RCON Password",
+        placeholder="Enter RCON password for Server 1 (US West)",
+        required=True,
+        max_length=128,
+    )
+    server2_password = discord.ui.TextInput(
+        label="JAP Events RCON Password",
+        placeholder="Enter RCON password for Server 2 (JAP Events)",
+        required=True,
+        max_length=128,
+    )
+
+    def __init__(self):
+        super().__init__()
+        # Pre-fill from environment
+        self.server1_password.default = _get_server_env_value("RCON_PASSWORD", 0) or "OCE09876oce"
+        self.server2_password.default = _get_server_env_value("RCON_PASSWORD", 1) or "anzr09876ANZR"
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await defer_interaction(interaction, ephemeral=True)
+        
+        # Update Server 1 (index 0)
+        try:
+            await update_env_password(0, str(self.server1_password.value).strip())
+        except Exception as exc:
+            await send_temporary_response(
+                interaction,
+                content=f"❌ Failed to update Server 1 password: {exc}",
+                delay=20,
+            )
+            return
+
+        # Update Server 2 (index 1)
+        try:
+            await update_env_password(1, str(self.server2_password.value).strip())
+        except Exception as exc:
+            await send_temporary_response(
+                interaction,
+                content=f"❌ Failed to update Server 2 password: {exc}",
+                delay=20,
+            )
+            return
+
+        _audit(interaction, 0, "updated RCON password for Server 1")
+        _audit(interaction, 1, "updated RCON password for Server 2")
+        
+        await send_temporary_response(
+            interaction,
+            content="✅ Server passwords updated! Restart the bot container for changes to take effect.",
+            delay=20,
+        )
 
 
 class AddAdminCamModal(discord.ui.Modal, title="ADD ADMIN CAM ACCESS"):
@@ -2156,6 +2255,27 @@ class GameModeView(PersistentView):
             return
 
         await interaction.response.send_modal(AddAdminCamModal(server_index))
+
+
+    @discord.ui.button(
+        label="🔐 Set Server Passwords",
+        style=discord.ButtonStyle.secondary,
+        custom_id="persistent:set_server_passwords",
+        row=3,
+    )
+    async def set_server_passwords(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        """Open the Set Server Passwords modal."""
+        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
+            await send_temporary_response(
+                interaction,
+                content="❌ You need administrator permissions to use this.",
+                delay=20,
+            )
+            return
+        
+        await interaction.response.send_modal(SetServerPasswordsModal())
 
 
 class ServerSelectionView(discord.ui.View):
