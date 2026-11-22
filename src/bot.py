@@ -798,38 +798,37 @@ def _get_server_env_value(
 
 
 async def update_env_password(server_index: int, password: str) -> None:
-    """Update the RCON_PASSWORD for a specific server in the .env file atomically."""
+    """Update the RCON_PASSWORD for a specific server in the .env file atomically.
+    On Railway, updates os.environ for the current session (persist via Railway dashboard)."""
     server_number = _server_number(server_index)
     if server_number is None:
         raise ValueError("Invalid server index")
     key = f"SERVER{server_number}_RCON_PASSWORD"
 
     env_path = Path(".env")
-    if not env_path.exists():
-        raise FileNotFoundError(".env file not found")
+    if env_path.exists():
+        # Local development: update .env file
+        content = env_path.read_text(encoding="utf-8")
+        lines = content.splitlines(keepends=True)
 
-    # Read current content
-    content = env_path.read_text(encoding="utf-8")
-    lines = content.splitlines(keepends=True)
+        found = False
+        for i, line in enumerate(lines):
+            if line.startswith(f"{key}="):
+                lines[i] = f"{key}={password}\n"
+                found = True
+                break
 
-    # Update or add the key
-    found = False
-    for i, line in enumerate(lines):
-        if line.startswith(f"{key}="):
-            lines[i] = f"{key}={password}\n"
-            found = True
-            break
+        if not found:
+            lines.append(f"{key}={password}\n")
 
-    if not found:
-        # Add after the last SERVER{N}_ line or at end
-        lines.append(f"{key}={password}\n")
+        temp_path = env_path.with_suffix(".tmp")
+        temp_path.write_text("".join(lines), encoding="utf-8")
+        temp_path.replace(env_path)
+    else:
+        # Railway/production: no .env file, just update os.environ for this session
+        pass
 
-    # Write atomically
-    temp_path = env_path.with_suffix(".tmp")
-    temp_path.write_text("".join(lines), encoding="utf-8")
-    temp_path.replace(env_path)
-
-    # Update os.environ for immediate use
+    # Update os.environ for immediate use in both environments
     os.environ[key] = password
 
 
