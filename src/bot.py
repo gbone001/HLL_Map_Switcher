@@ -748,7 +748,7 @@ def _build_server_fields(
                 icon = "🔒"
 
         # Add PWD display for each server
-        rcon_password = _get_server_env_value("RCON_PASSWORD", index)
+        rcon_password = _get_server_env_value("SERVER_PASSWORD", index)
         if rcon_password:
             lines.append(f"-# PWD: **{rcon_password}**")
 
@@ -798,12 +798,12 @@ def _get_server_env_value(
 
 
 async def update_env_password(server_index: int, password: str) -> None:
-    """Update the RCON_PASSWORD for a specific server in the .env file atomically.
+    """Update the SERVER_PASSWORD for a specific server in the .env file atomically.
     On Railway, updates os.environ for the current session (persist via Railway dashboard)."""
     server_number = _server_number(server_index)
     if server_number is None:
         raise ValueError("Invalid server index")
-    key = f"SERVER{server_number}_RCON_PASSWORD"
+    key = f"SERVER{server_number}_SERVER_PASSWORD"
 
     env_path = Path(".env")
     if env_path.exists():
@@ -1433,16 +1433,16 @@ class PersistentView(discord.ui.View):
 
 
 class SetServerPasswordsModal(discord.ui.Modal, title="SET SERVER PASSWORDS"):
-    """Discord modal for updating RCON passwords for both servers."""
+    """Discord modal for setting user access passwords for both servers."""
     server1_password = discord.ui.TextInput(
-        label="US West RCON Password",
-        placeholder="Enter RCON password for Server 1 (US West)",
+        label="US West Server Password",
+        placeholder="Enter user access password for Server 1 (US West)",
         required=True,
         max_length=128,
     )
     server2_password = discord.ui.TextInput(
-        label="JAP Events RCON Password",
-        placeholder="Enter RCON password for Server 2 (JAP Events)",
+        label="JAP Events Server Password",
+        placeholder="Enter user access password for Server 2 (JAP Events)",
         required=True,
         max_length=128,
     )
@@ -1450,8 +1450,8 @@ class SetServerPasswordsModal(discord.ui.Modal, title="SET SERVER PASSWORDS"):
     def __init__(self):
         super().__init__()
         # Pre-fill from environment
-        self.server1_password.default = _get_server_env_value("RCON_PASSWORD", 0) or "OCE09876oce"
-        self.server2_password.default = _get_server_env_value("RCON_PASSWORD", 1) or "anzr09876ANZR"
+        self.server1_password.default = _get_server_env_value("SERVER_PASSWORD", 0) or ""
+        self.server2_password.default = _get_server_env_value("SERVER_PASSWORD", 1) or ""
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await defer_interaction(interaction, ephemeral=True)
@@ -1478,12 +1478,12 @@ class SetServerPasswordsModal(discord.ui.Modal, title="SET SERVER PASSWORDS"):
             )
             return
 
-        _audit(interaction, 0, "updated RCON password for Server 1")
-        _audit(interaction, 1, "updated RCON password for Server 2")
+        _audit(interaction, 0, "updated server access password for Server 1")
+        _audit(interaction, 1, "updated server access password for Server 2")
         
         await send_temporary_response(
             interaction,
-            content="✅ Server passwords updated! Restart the bot container for changes to take effect.",
+            content="✅ Server passwords updated! They will now display in the panel.",
             delay=20,
         )
 
