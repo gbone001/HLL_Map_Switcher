@@ -1481,9 +1481,12 @@ class SetServerPasswordsModal(discord.ui.Modal, title="SET SERVER PASSWORDS"):
         _audit(interaction, 0, "updated server access password for Server 1")
         _audit(interaction, 1, "updated server access password for Server 2")
         
+        # Auto-refresh all panels so passwords display immediately across all guilds
+        await refresh_main_embed()
+        
         await send_temporary_response(
             interaction,
-            content="✅ Server passwords updated! They will now display in the panel.",
+            content="✅ Server passwords updated! All panels have been refreshed.",
             delay=20,
         )
 
