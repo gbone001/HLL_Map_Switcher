@@ -1187,15 +1187,19 @@ def build_main_embed(
     )
     for name, value in fields:
         embed.add_field(name=name, value=value or "\u200b", inline=True)
-    
-    # Add App Updates section if there are updates
+
+    # Add App Updates section at the bottom of the panel
     app_updates = _get_app_updates()
     if app_updates:
-        embed.add_field(
-            name="📋 APP UPDATES",
-            value=app_updates[:1024],  # Discord field limit
-            inline=False,
-        )
+        updates_display = app_updates[:1024]
+    else:
+        updates_display = "-# No updates yet. Use 📝 App Updates to add some."
+    
+    embed.add_field(
+        name="📢 **APP UPDATES** 📢",
+        value=updates_display,
+        inline=False,
+    )
 
     embed.set_footer(text=PANEL_FOOTER_TEXT)
     if schedule_lines is not None:
