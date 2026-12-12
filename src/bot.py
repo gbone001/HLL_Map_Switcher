@@ -48,6 +48,9 @@ from utils.map_data import (
 # Load environment variables
 load_dotenv()
 
+# Admin PIN for sensitive operations (Set Server Passwords, App Updates)
+ADMIN_PIN = os.getenv("ADMIN_PIN", "").strip()
+
 
 async def sync_app_commands(
     tree: discord.app_commands.CommandTree,
@@ -459,6 +462,19 @@ _persistent_focused_server: dict[int, int | None] = {}
 _current_objectives_state: dict[tuple[int, str], list[str]] = {}
 # Map (server_index, map_id) -> dynamic weather state last set through this bot
 _dynamic_weather_state: dict[tuple[int, str], bool] = {}
+# App updates content stored in a file
+_APP_UPDATES_FILE = _PANEL_REF_PATH.parent / "app_updates.txt"
+
+
+def _get_app_updates() -> str:
+    """Read the app updates from file."""
+    try:
+        if _APP_UPDATES_FILE.exists():
+            return _APP_UPDATES_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    return ""
+
 
 # After ChangeMap the game counts down (about 60 s) before it switches, then loads the new
 # layer. Until then objectives and weather would apply to the old map, so those flows wait.
@@ -609,6 +625,8 @@ PANEL_BUTTONS = {
     "persistent:set_team_switch_cooldown": ("↔️", "Team Swap"),
     "persistent:add_admin_cam_access": ("🎥", "Add Cam"),
     "persistent:remove_admin_cam_access": ("🗑️", "Remove Cam"),
+    "persistent:set_server_passwords": ("🔐", "Set PWD"),
+    "persistent:app_updates": ("📝", "App Updates"),
 }
 PANEL_LABEL_WIDTH = 12
 _BLANK = "\u2800"
@@ -1169,6 +1187,16 @@ def build_main_embed(
     )
     for name, value in fields:
         embed.add_field(name=name, value=value or "\u200b", inline=True)
+    
+    # Add App Updates section if there are updates
+    app_updates = _get_app_updates()
+    if app_updates:
+        embed.add_field(
+            name="📋 APP UPDATES",
+            value=app_updates[:1024],  # Discord field limit
+            inline=False,
+        )
+
     embed.set_footer(text=PANEL_FOOTER_TEXT)
     if schedule_lines is not None:
         _add_schedule_fields(embed, schedule_lines)
@@ -1488,6 +1516,74 @@ class SetServerPasswordsModal(discord.ui.Modal, title="SET SERVER PASSWORDS"):
             interaction,
             content="✅ Server passwords updated! All panels have been refreshed.",
             delay=20,
+        )
+
+
+class AdminPinModal(discord.ui.Modal, title="ADMIN PIN REQUIRED"):
+    """Modal for verifying admin PIN before sensitive operations."""
+    pin = discord.ui.TextInput(
+        label="Enter Admin PIN",
+        placeholder="Enter the admin PIN to proceed",
+        required=True,
+        max_length=20,
+    )
+    
+    def __init__(self, callback_on_success):
+        super().__init__()
+        self.callback_on_success = callback_on_success
+        
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        entered_pin = str(self.pin.value).strip()
+        if ADMIN_PIN and entered_pin == ADMIN_PIN:
+            await defer_interaction(interaction, ephemeral=True)
+            await self.callback_on_success(interaction)
+        else:
+            await send_temporary_response(
+                interaction,
+                content="❌ Invalid PIN. Access denied.",
+                delay=10,
+            )
+
+
+class AppUpdatesModal(discord.ui.Modal, title="APP UPDATES"):
+    """Modal for adding app update notes to the panel."""
+    update_text = discord.ui.TextInput(
+        label="Update Notes",
+        placeholder="Enter update notes for the panel (markdown supported)",
+        required=True,
+        style=discord.TextStyle.paragraph,
+        max_length=2000,
+    )
+    
+    def __init__(self, current_updates: str = ""):
+        super().__init__()
+        if current_updates:
+            self.update_text.default = current_updates
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await defer_interaction(interaction, ephemeral=True)
+        
+        update_content = str(self.update_text.value).strip()
+        
+        # Store the updates in a file
+        updates_file = _PANEL_REF_PATH.parent / "app_updates.txt"
+        try:
+            updates_file.write_text(update_content, encoding="utf-8")
+        except OSError as exc:
+            await send_temporary_response(
+                interaction,
+                content=f"❌ Failed to save updates: {exc}",
+                delay=20,
+            )
+            return
+            
+        # Refresh the panel to show the new updates
+        await refresh_main_embed()
+        
+        await send_temporary_response(
+            interaction,
+            content="✅ App updates saved and panel refreshed!",
+            delay=15,
         )
 
 
@@ -2268,7 +2364,7 @@ class GameModeView(PersistentView):
     async def set_server_passwords(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
-        """Open the Set Server Passwords modal."""
+        """Open the Set Server Passwords modal after PIN verification."""
         if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
             await send_temporary_response(
                 interaction,
@@ -2277,7 +2373,53 @@ class GameModeView(PersistentView):
             )
             return
         
-        await interaction.response.send_modal(SetServerPasswordsModal())
+        if not ADMIN_PIN:
+            await send_temporary_response(
+                interaction,
+                content="❌ Admin PIN is not configured. Contact the bot administrator.",
+                delay=20,
+            )
+            return
+            
+        # Show PIN modal
+        async def open_password_modal(interaction: discord.Interaction):
+            await interaction.response.send_modal(SetServerPasswordsModal())
+            
+        await interaction.response.send_modal(AdminPinModal(open_password_modal))
+
+
+    @discord.ui.button(
+        label="📝 App Updates",
+        style=discord.ButtonStyle.primary,
+        custom_id="persistent:app_updates",
+        row=3,
+    )
+    async def app_updates(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        """Open the App Updates modal after PIN verification."""
+        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
+            await send_temporary_response(
+                interaction,
+                content="❌ You need administrator permissions to use this.",
+                delay=20,
+            )
+            return
+            
+        if not ADMIN_PIN:
+            await send_temporary_response(
+                interaction,
+                content="❌ Admin PIN is not configured. Contact the bot administrator.",
+                delay=20,
+            )
+            return
+            
+        # Show PIN modal
+        current_updates = _get_app_updates()
+        async def open_updates_modal(interaction: discord.Interaction):
+            await interaction.response.send_modal(AppUpdatesModal(current_updates))
+            
+        await interaction.response.send_modal(AdminPinModal(open_updates_modal))
 
 
 class ServerSelectionView(discord.ui.View):
