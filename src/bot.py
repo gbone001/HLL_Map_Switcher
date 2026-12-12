@@ -401,6 +401,8 @@ LEGACY_EMBED_TITLES = {
 # The panel message is remembered on the data volume so restarts edit it instead of posting a
 # new one: without Read Message History the bot cannot find its old panel by searching.
 _PANEL_REF_PATH = booking_config.db_path.parent / "panel_message.json"
+# Server passwords stored persistently on data volume
+_SERVER_PASSWORDS_PATH = booking_config.db_path.parent / "server_passwords.json"
 
 
 def _load_panel_refs() -> dict[int, tuple[int, int]]:
@@ -429,6 +431,29 @@ def _load_panel_refs() -> dict[int, tuple[int, int]]:
         except (KeyError, TypeError, ValueError):
             continue
     return refs
+
+
+def _load_server_passwords() -> dict[str, str]:
+    """Load server passwords from persistent storage."""
+    try:
+        data = json.loads(_SERVER_PASSWORDS_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items()}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _save_server_passwords(passwords: dict[str, str]) -> None:
+    """Save server passwords to persistent storage."""
+    try:
+        _SERVER_PASSWORDS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _SERVER_PASSWORDS_PATH.write_text(
+            json.dumps(passwords, indent=2),
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        print(f"Could not save server passwords to {_SERVER_PASSWORDS_PATH}: {exc}")
 
 
 def _set_panel_ref(guild_id: int, channel_id: int, message_id: int) -> None:
@@ -811,14 +836,22 @@ def _get_server_env_value(
     server_number = _server_number(server_index)
     if server_number is not None:
         server_key = f"SERVER{server_number}_{name}"
+        # Check persistent storage first
+        passwords = _load_server_passwords()
+        if server_key in passwords:
+            return passwords[server_key]
         if server_key in os.environ:
             return os.environ[server_key]
+    # Check persistent storage for non-server-specific values
+    passwords = _load_server_passwords()
+    if name in passwords:
+        return passwords[name]
     return os.getenv(name)
 
 
 async def update_env_password(server_index: int, password: str) -> None:
     """Update the SERVER_PASSWORD for a specific server in the .env file atomically.
-    On Railway, updates os.environ for the current session (persist via Railway dashboard)."""
+    On Railway, updates persistent storage on data volume (survives restarts)."""
     server_number = _server_number(server_index)
     if server_number is None:
         raise ValueError("Invalid server index")
@@ -844,8 +877,10 @@ async def update_env_password(server_index: int, password: str) -> None:
         temp_path.write_text("".join(lines), encoding="utf-8")
         temp_path.replace(env_path)
     else:
-        # Railway/production: no .env file, just update os.environ for this session
-        pass
+        # Railway/production: no .env file, use persistent storage
+        passwords = _load_server_passwords()
+        passwords[key] = password
+        _save_server_passwords(passwords)
 
     # Update os.environ for immediate use in both environments
     os.environ[key] = password
