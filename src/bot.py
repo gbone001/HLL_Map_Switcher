@@ -1555,6 +1555,9 @@ class AdminPinModal(discord.ui.Modal, title="ADMIN PIN REQUIRED"):
                 view=view,
                 ephemeral=True,
             )
+            # Get the message for auto-delete
+            message = await interaction.original_response()
+            view.start_auto_delete(message, 30.0)
         else:
             await send_temporary_response(
                 interaction,
@@ -1575,6 +1578,18 @@ class PinSuccessView(discord.ui.View):
         next_modal = self.next_modal_factory()
         await interaction.response.send_modal(next_modal)
         self.stop()
+    
+    async def on_timeout(self):
+        # Disable the button when view times out
+        for item in self.children:
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
+        # Note: we can't edit the message here without the message reference
+        # The message will be deleted by the cleanup task
+
+    async def start_auto_delete(self, message: discord.Message, delay: float = 30.0):
+        """Start auto-delete task for the message."""
+        _spawn(_delete_message_after(message, delay))
 
 
 class AppUpdatesModal(discord.ui.Modal, title="APP UPDATES"):
