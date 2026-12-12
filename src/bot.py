@@ -1205,7 +1205,7 @@ def build_main_embed(
     
     embed.add_field(
         name="📢 **APP UPDATES** 📢",
-        value=updates_display,
+        value="____________________________________\n" + updates_display + "\n____________________________________",
         inline=False,
     )
 
