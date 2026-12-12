@@ -1188,6 +1188,13 @@ def build_main_embed(
     for name, value in fields:
         embed.add_field(name=name, value=value or "\u200b", inline=True)
 
+    # Add visual spacer before App Updates section
+    embed.add_field(
+        name="\u200b",
+        value="\u200b",
+        inline=False,
+    )
+
     # Add App Updates section at the bottom of the panel
     app_updates = _get_app_updates()
     if app_updates:
@@ -1539,7 +1546,7 @@ class AdminPinModal(discord.ui.Modal, title="ADMIN PIN REQUIRED"):
     async def on_submit(self, interaction: discord.Interaction) -> None:
         entered_pin = str(self.pin.value).strip()
         if ADMIN_PIN and entered_pin == ADMIN_PIN:
-            await defer_interaction(interaction, ephemeral=True)
+            # Call the callback directly - it will send the next modal as the response
             await self.callback_on_success(interaction)
         else:
             await send_temporary_response(
