@@ -1540,15 +1540,16 @@ class AdminPinModal(discord.ui.Modal, title="ADMIN PIN REQUIRED"):
         max_length=20,
     )
     
-    def __init__(self, callback_on_success):
+    def __init__(self, next_modal_factory):
         super().__init__()
-        self.callback_on_success = callback_on_success
+        self.next_modal_factory = next_modal_factory
         
     async def on_submit(self, interaction: discord.Interaction) -> None:
         entered_pin = str(self.pin.value).strip()
         if ADMIN_PIN and entered_pin == ADMIN_PIN:
-            # Call the callback directly - it will send the next modal as the response
-            await self.callback_on_success(interaction)
+            # Create and send the next modal directly as the response to this modal submit
+            next_modal = self.next_modal_factory()
+            await interaction.response.send_modal(next_modal)
         else:
             await send_temporary_response(
                 interaction,
@@ -2394,10 +2395,7 @@ class GameModeView(PersistentView):
             return
             
         # Show PIN modal
-        async def open_password_modal(interaction: discord.Interaction):
-            await interaction.response.send_modal(SetServerPasswordsModal())
-            
-        await interaction.response.send_modal(AdminPinModal(open_password_modal))
+        await interaction.response.send_modal(AdminPinModal(SetServerPasswordsModal))
 
 
     @discord.ui.button(
@@ -2428,10 +2426,7 @@ class GameModeView(PersistentView):
             
         # Show PIN modal
         current_updates = _get_app_updates()
-        async def open_updates_modal(interaction: discord.Interaction):
-            await interaction.response.send_modal(AppUpdatesModal(current_updates))
-            
-        await interaction.response.send_modal(AdminPinModal(open_updates_modal))
+        await interaction.response.send_modal(AdminPinModal(lambda: AppUpdatesModal(current_updates)))
 
 
 class ServerSelectionView(discord.ui.View):
