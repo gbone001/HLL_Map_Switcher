@@ -766,9 +766,10 @@ def _build_server_fields(
                 icon = "🔒"
 
         # Add PWD display for each server
-        rcon_password = _get_server_env_value("SERVER_PASSWORD", index)
-        if rcon_password:
-            lines.append(f"-# PWD: **{rcon_password}**")
+        server_password = _get_server_env_value("SERVER_PASSWORD", index)
+        if server_password:
+            lines.append(f"")
+            lines.append(f"🔑 **Server Password:** `{server_password}`")
 
         fields.append((f"{icon} {server_name}", "\n".join(lines)[:1024]))
 
