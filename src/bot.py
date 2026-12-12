@@ -1547,15 +1547,34 @@ class AdminPinModal(discord.ui.Modal, title="ADMIN PIN REQUIRED"):
     async def on_submit(self, interaction: discord.Interaction) -> None:
         entered_pin = str(self.pin.value).strip()
         if ADMIN_PIN and entered_pin == ADMIN_PIN:
-            # Create and send the next modal directly as the response to this modal submit
-            next_modal = self.next_modal_factory()
-            await interaction.response.send_modal(next_modal)
+            # Respond with ephemeral message containing a Continue button
+            # We can't send a modal directly from a modal submit
+            view = PinSuccessView(self.next_modal_factory)
+            await interaction.response.send_message(
+                "✅ PIN verified. Click Continue to proceed.",
+                view=view,
+                ephemeral=True,
+            )
         else:
             await send_temporary_response(
                 interaction,
                 content="❌ Invalid PIN. Access denied.",
                 delay=10,
             )
+
+
+class PinSuccessView(discord.ui.View):
+    """View with Continue button shown after successful PIN verification."""
+    def __init__(self, next_modal_factory):
+        super().__init__(timeout=60)
+        self.next_modal_factory = next_modal_factory
+    
+    @discord.ui.button(label="Continue", style=discord.ButtonStyle.success)
+    async def continue_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # This interaction can send a modal!
+        next_modal = self.next_modal_factory()
+        await interaction.response.send_modal(next_modal)
+        self.stop()
 
 
 class AppUpdatesModal(discord.ui.Modal, title="APP UPDATES"):
